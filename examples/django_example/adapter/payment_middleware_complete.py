@@ -149,27 +149,23 @@ class BSVPaymentMiddleware:
         Equivalent to Express: return res.status(402).json(...)
         """
         try:
-            # Express equivalent: generate nonce for payment
-            from bsv_middleware.py_sdk_bridge import create_nonce
-            nonce = create_nonce()
-            
-            # Express equivalent: get derivation prefix
-            derivation_prefix = self._get_derivation_prefix(request)
-            
+            # Express equivalent: derivationPrefix = await createNonce(wallet)
+            # The client uses it as a base64 BRC-29 key ID and echoes it back.
+            from bsv.auth.utils import create_nonce
+            derivation_prefix = create_nonce(self.wallet)
+
             self._log('info', 'Requesting payment from client', {
                 'path': request.path,
                 'price': price,
-                'nonce': nonce[:10] + '...' if nonce else 'None',
                 'derivationPrefix': derivation_prefix
             })
-            
+
             # Express equivalent: 402 Payment Required response
             response_data = {
                 'status': 'error',
                 'code': 'ERR_PAYMENT_REQUIRED',
                 'description': f'Payment of {price} satoshis is required for this request.',
                 'satoshisRequired': price,
-                'nonce': nonce,
                 'derivationPrefix': derivation_prefix
             }
             
@@ -212,16 +208,33 @@ class BSVPaymentMiddleware:
             if not self._verify_derivation_prefix(payment_data):
                 return self._payment_error('ERR_INVALID_DERIVATION_PREFIX', 'The derivation prefix is not valid.')
             
+            # Express equivalent: parseAtomicPayment(payment, requestPrice)
+            # transaction is base64 AtomicBEEF; output 0 must cover the price.
+            from bsv_middleware.py_sdk_bridge import parse_atomic_payment
+            try:
+                tx_bytes, txid, satoshis = parse_atomic_payment(payment_data['transaction'])
+                if satoshis < expected_price:
+                    raise ValueError(f'output 0 pays {satoshis} < {expected_price}')
+            except Exception as e:
+                self._log('warn', f'Invalid payment transaction: {e}')
+                return self._payment_error(
+                    'ERR_INVALID_PAYMENT',
+                    'The payment transaction is invalid or does not cover the required amount.'
+                )
+
             # Express equivalent: process payment with wallet
-            payment_result = self._process_payment_with_wallet(payment_data, expected_price)
-            if not payment_result['accepted']:
+            payment_result = self._process_payment_with_wallet(
+                payment_data, tx_bytes, request.auth.identity_key
+            )
+            # Express: accepted === true and not a merge of an already-known tx
+            if payment_result.get('accepted') is not True or payment_result.get('isMerge', False):
                 return self._payment_error('ERR_PAYMENT_REJECTED', 'Payment was rejected.')
-            
+
             # Express equivalent: add payment info to request
             payment_info = PaymentInfo(
-                satoshis_paid=payment_result.get('satoshisPaid', expected_price),
+                satoshis_paid=satoshis,
                 accepted=True,
-                transaction_id=payment_result.get('transactionId', 'unknown'),
+                transaction_id=txid,
                 derivation_prefix=payment_data.get('derivationPrefix', '')
             )
             request.payment = payment_info
@@ -292,15 +305,17 @@ class BSVPaymentMiddleware:
             if not derivation_prefix:
                 return False
             
-            # Express equivalent: verify nonce using py-sdk
-            from bsv_middleware.py_sdk_bridge import verify_nonce
-            return verify_nonce(derivation_prefix)
+            # Express equivalent: verify the wallet HMAC inside the nonce
+            from bsv.auth.utils import verify_nonce
+            return verify_nonce(derivation_prefix, self.wallet)
             
         except Exception as e:
             self._log('error', f'Derivation prefix verification error: {e}')
             return False
     
-    def _process_payment_with_wallet(self, payment_data: Dict[str, Any], expected_price: int) -> Dict[str, Any]:
+    def _process_payment_with_wallet(
+        self, payment_data: Dict[str, Any], tx_bytes: bytes, sender_identity_key: str
+    ) -> Dict[str, Any]:
         """
         Process payment using wallet.
         
@@ -322,19 +337,22 @@ class BSVPaymentMiddleware:
         })
         """
         try:
-            # Express equivalent: prepare action for wallet (Express/Go compatible)
+            # Express equivalent: InternalizeActionArgs (Express/Go compatible)
             action = {
-                'type': 'payment',
-                'satoshis': expected_price,
-                'transaction': payment_data.get('transaction'),
-                'derivationPrefix': payment_data.get('derivationPrefix'),
-                'derivationSuffix': payment_data.get('derivationSuffix')
+                'tx': tx_bytes,
+                'outputs': [{
+                    'paymentRemittance': {
+                        'derivationPrefix': payment_data['derivationPrefix'],
+                        'derivationSuffix': payment_data['derivationSuffix'],
+                        'senderIdentityKey': sender_identity_key
+                    },
+                    'outputIndex': 0,
+                    'protocol': 'wallet payment'
+                }],
+                'description': 'Payment for request'
             }
-            
-            self._log('debug', 'Processing payment with wallet', {
-                'actionType': action['type'],
-                'satoshis': action['satoshis']
-            })
+
+            self._log('debug', 'Processing payment with wallet', {'txBytes': len(tx_bytes)})
             
             # Express equivalent: wallet.internalizeAction(action)
             # Handle both py-sdk and simple wallet formats
@@ -346,7 +364,7 @@ class BSVPaymentMiddleware:
                     sig = inspect.signature(self.wallet.internalize_action)
                     if len(sig.parameters) >= 2:
                         # py-sdk format: internalize_action(args, originator)
-                        result = self.wallet.internalize_action({'action': action}, 'payment_middleware')
+                        result = self.wallet.internalize_action(action, 'payment_middleware')
                     else:
                         # Simple format: internalize_action(action)
                         result = self.wallet.internalize_action(action)
