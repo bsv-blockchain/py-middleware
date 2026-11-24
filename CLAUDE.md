@@ -19,7 +19,7 @@
 ## Dependencies
 
 - `bsv-sdk>=2.5.0`
-- `django>=3.2.0,<5.0.0`
+- `django>=3.2.0,<6.0.0` (`>=5.2.8` on Python 3.14)
 
 ## Testing
 
