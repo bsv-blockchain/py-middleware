@@ -6,6 +6,7 @@ functionality for use in Django middleware. Based on Express middleware
 py-sdk usage patterns.
 """
 
+import base64
 import json
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
@@ -237,11 +238,11 @@ class PySdkBridge:
                 logger.debug(
                     f"[PY_SDK_BRIDGE] Processing real payment: {payment_data.satoshis} satoshis"
                 )
-                logger.debug(f"[PY_SDK_BRIDGE] Transaction hex: {payment_data.transaction[:40]}...")
+                tx_bytes, txid, satoshis = parse_atomic_payment(payment_data.transaction)
 
                 # TypeScript equivalent: wallet.internalizeAction with paymentRemittance
                 action = {
-                    "tx": bytes.fromhex(payment_data.transaction),
+                    "tx": tx_bytes,
                     "outputs": [
                         {
                             "paymentRemittance": {
@@ -260,23 +261,13 @@ class PySdkBridge:
 
                 try:
                     # Call actual py-sdk wallet.internalize_action
-                    result = self.wallet.internalize_action(None, action, "payment_middleware")
-
-                    # Calculate actual TXID from transaction
-                    import hashlib
-
-                    tx_bytes = bytes.fromhex(payment_data.transaction)
-                    hash1 = hashlib.sha256(tx_bytes).digest()
-                    hash2 = hashlib.sha256(hash1).digest()
-                    actual_txid = hash2[::-1].hex()
-
+                    result = self.wallet.internalize_action(action, "payment_middleware")
                     logger.debug(f"[PY_SDK_BRIDGE] Real internalize result: {result}")
-                    logger.debug(f"[PY_SDK_BRIDGE] Calculated TXID: {actual_txid}")
 
                     return {
                         "accepted": True,  # py-sdk internalize success = accepted
-                        "satoshisPaid": payment_data.satoshis,
-                        "transactionId": actual_txid,
+                        "satoshisPaid": satoshis,
+                        "transactionId": txid,
                     }
                 except Exception as e:
                     logger.error(f"[PY_SDK_BRIDGE] Real internalize failed: {e}")
@@ -375,6 +366,23 @@ def create_py_sdk_bridge(wallet: WalletInterface) -> PySdkBridge:
 
 # Module-level convenience functions (Express equivalent)
 # These functions provide Express-like API for easy integration
+
+
+def parse_atomic_payment(transaction: str) -> tuple[bytes, str, int]:
+    """
+    Decode the ``transaction`` field of an ``x-bsv-payment`` header.
+
+    TS AuthFetch and the Go client send base64 of the AtomicBEEF (BRC-95) from
+    ``createAction``. Returns ``(atomic_beef_bytes, txid, output_0_satoshis)``;
+    raises ``ValueError`` for anything else (hex, plain BEEF, raw tx).
+    """
+    from bsv.transaction.beef import parse_beef_ex
+
+    tx_bytes = base64.b64decode(transaction, validate=True)
+    _, txid, tx = parse_beef_ex(tx_bytes)
+    if txid is None or tx is None or not tx.outputs:
+        raise ValueError("payment transaction must be AtomicBEEF paying output 0")
+    return tx_bytes, txid, tx.outputs[0].satoshis
 
 
 def create_nonce(wallet: Optional[Any] = None) -> str:
