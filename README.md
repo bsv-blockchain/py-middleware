@@ -78,7 +78,7 @@ By layering **BRC-103** on top of Django, you can:
 pip install bsv-middleware
 ```
 
-This package depends on [Django](https://www.djangoproject.com/) (3.2+ or 4.x), Python 3.10+, and `bsv-sdk>=2.5.0`.
+This package depends on [Django](https://www.djangoproject.com/) (3.2+ up to 5.x; 5.2.8+ on Python 3.14), Python 3.10+, and `bsv-sdk>=2.5.0`.
 
 ---
 

@@ -33,6 +33,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Framework :: Django",
     "Framework :: Django :: 3.2",
     "Framework :: Django :: 4.0",
@@ -46,7 +47,8 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "bsv-sdk>=2.5.0",
-    "django>=3.2.0,<6.0.0",
+    "django>=3.2.0,<6.0.0; python_version < '3.14'",
+    "django>=5.2.8,<6.0.0; python_version >= '3.14'",  # first Django release supporting 3.14
     "pydantic>=1.8.0,<3.0.0",
     "typing-extensions>=4.0.0",
 ]

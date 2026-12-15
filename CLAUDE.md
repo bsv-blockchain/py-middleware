@@ -19,7 +19,7 @@
 ## Dependencies
 
 - `bsv-sdk>=2.5.0`
-- `django>=3.2.0,<5.0.0`
+- `django>=3.2.0,<6.0.0` (`>=5.2.8` on Python 3.14)
 
 ## Testing
 
@@ -31,7 +31,7 @@ pytest tests/ -v --tb=short
 
 - Branch: `main` (not `master`)
 - GitHub org: `bsv-blockchain` (not `bitcoin-sv`)
-- build.yml: runs tests on Python 3.10, 3.11, 3.12, 3.13
+- build.yml: runs tests on Python 3.10, 3.11, 3.12, 3.13, 3.14
 - workflow.yml: publishes to PyPI on tag push (`v*.*.*`)
 - Version must be updated in both `pyproject.toml` and `bsv_middleware/__init__.py`
 
