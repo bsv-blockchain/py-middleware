@@ -6,8 +6,45 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Table of Contents
 
+- [2.1.0 - 2026-12-15](#210---2026-12-15)
 - [2.0.3 - 2026-05-20](#203---2026-05-20)
 - [2.0.2 - 2026-01-20](#202---2026-01-20)
+
+---
+
+## [2.1.0] - 2026-12-15
+
+### Security
+
+- Require `bsv-sdk>=2.5.0` (#83, #91). bsv-sdk 2.3.2 through 2.4.0 can crash (segfault)
+  in the C extension when parsing a transaction with a crafted script length
+  ([GHSA-49jm-v8w3-4j8c](https://github.com/bsv-blockchain/py-sdk/security/advisories/GHSA-49jm-v8w3-4j8c)).
+
+### Fixed
+
+- Payments from TS/Go clients (`AuthFetch`), which send the `x-bsv-payment` transaction as
+  base64 AtomicBEEF, are now accepted (#97):
+  - `PySdkBridge.internalize_action` decodes base64 AtomicBEEF with the new
+    `parse_atomic_payment()` helper, calls `wallet.internalize_action(args, originator)`, and
+    reports the real txid and the satoshis of output 0. Hex-encoded raw transactions are no
+    longer accepted.
+  - The example payment middleware (`examples/django_example`) issues and verifies the
+    derivation prefix with the wallet nonce (`create_nonce` / `verify_nonce`) instead of a
+    format check, requires output 0 to cover the price, passes TS-shaped
+    `InternalizeActionArgs`, and rejects results that are not newly accepted.
+
+### Changed
+
+- Relicensed from MIT to the Apache License 2.0; added `NOTICE` and `PATENTS` (#89, #90).
+  Package metadata uses the SPDX license expression `Apache-2.0`.
+- Allow Django 5.x: the requirement is now `django>=3.2.0,<6.0.0` (#82).
+- Added Python 3.14 support (#98). On Python 3.14, `django>=5.2.8` is required (the first
+  Django release that supports 3.14).
+- CI: updated GitHub Actions versions (#77–#81, #84–#88, #94–#96).
+
+### Notes
+
+- Supported Python versions: 3.10, 3.11, 3.12, 3.13, 3.14
 
 ---
 
